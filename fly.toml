@@ -1,5 +1,5 @@
 app = "gh-webhook-receiver"
-primary_region = "ams"
+primary_region = "fra"
 
 [build]
 
