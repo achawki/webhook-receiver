@@ -1,5 +1,5 @@
 # Webhook Receiver
-[![Go Report Card](https://goreportcard.com/badge/achawki/webhook-receiver?style=flat)](https://goreportcard.com/report/achawki/webhook-receiver) [![Deploy](https://github.com/achawki/webhook-receiver/actions/workflows/fly-deploy.yml/badge.svg?branch=master)](https://github.com/achawki/webhook-receiver/actions/workflows/fly-deploy.yml) [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://github.com/achawki/webhook-receiver/blob/master/LICENSE)
+[![Deploy](https://github.com/achawki/webhook-receiver/actions/workflows/fly-deploy.yml/badge.svg?branch=master)](https://github.com/achawki/webhook-receiver/actions/workflows/fly-deploy.yml) [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://github.com/achawki/webhook-receiver/blob/master/LICENSE)
 
 Minimal Go application to receive webhook and HTTP requests, inspect them in a small built-in UI, and persist captured traffic to SQLite.
 
@@ -23,7 +23,7 @@ Minimal Go application to receive webhook and HTTP requests, inspect them in a s
 
 ## Run server
 
-From source. Requires Go `1.25+`:
+From source. Requires Go `1.26.12+` and a C compiler for SQLite:
 
 The app requires `WEBHOOK_RECEIVER_ENCRYPTION_KEY`, which must contain base64 or hex encoded 32-byte key material.
 
@@ -43,14 +43,14 @@ WEBHOOK_RECEIVER_STORE_PATH=/var/lib/webhook-receiver/webhook-receiver.db \
 go run main.go
 ```
 
-Basic-auth passwords and header-token values are stored as bcrypt hashes. HMAC secrets are stored encrypted in the database.
+Passwords and header tokens use bcrypt (72-byte limit); HMAC secrets are encrypted. Reuse the encryption key across restarts.
 
 Optional runtime settings:
 
 - `WEBHOOK_RECEIVER_PUBLIC_BASE_URL`
-  Use this absolute URL when returning `detailUrl`, `hookUrl`, and `messagesUrl`. Set this in any deployed environment. Without it, the app only emits absolute URLs for trusted local loopback requests and otherwise falls back to relative paths.
+  Public HTTP(S) base URL for generated links. Set this in deployments; otherwise links are relative except for local loopback requests.
 - `WEBHOOK_RECEIVER_CLIENT_IP_HEADER`
-  Optional request header to use for client IP detection in the rate limiter. If it is unset, the app uses `RemoteAddr`.
+  Client IP header from a trusted proxy that overwrites it. Leave unset for direct access (uses `RemoteAddr`).
 - `WEBHOOK_RECEIVER_LISTEN_ADDR`
   Override the listen address. Default: `:8080`.
 
@@ -200,4 +200,10 @@ Use `outcome=accepted` or `outcome=rejected` to focus on successful deliveries o
 
 There is no global list endpoint. Keep `detailUrl`, `hookUrl`, or `messagesUrl` if you want to come back to the webhook before it expires.
 
-The built-in rate limiter allows 300 requests per 5 minutes per IP address across the app. By default it uses `RemoteAddr`. If `WEBHOOK_RECEIVER_CLIENT_IP_HEADER` is set, the app will use that header when it contains a valid IP address and otherwise fall back to `RemoteAddr`.
+Rate limit: 300 requests per IP every 5 minutes. Request bodies are limited to 1 MiB.
+
+## Access and captured data
+
+Anyone with a receiver URL can read its captured requests; authentication protects incoming deliveries only.
+
+Standard credential headers and configured auth headers are omitted. Bodies and query strings are stored as received, without encryption.
