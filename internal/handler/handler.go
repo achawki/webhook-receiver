@@ -18,6 +18,7 @@ import (
 const maxRequestBodyBytes = 1 << 20
 const defaultRateLimitRequests = 300
 const defaultRateLimitWindow = 5 * time.Minute
+const maxRateLimitEntries = 10000
 
 //go:embed templates/*.gohtml
 var templateFS embed.FS
@@ -81,15 +82,29 @@ func NewHandler(storage storage.WebhookStorage, options ...Option) *Handler {
 
 // Register attaches all API, ingest, and UI routes to the provided mux.
 func (h *Handler) Register(mux *http.ServeMux) {
-	mux.Handle("/favicon.svg", h.assets)
-	mux.Handle("/favicon.ico", h.assets)
-	mux.Handle("/apple-touch-icon.png", h.assets)
-	mux.HandleFunc("/", h.HomeHandler)
-	mux.HandleFunc("/webhooks", h.WebhooksPageHandler)
-	mux.HandleFunc("/webhooks/", h.WebhookPageHandler)
-	mux.HandleFunc("/hooks/", h.HookHandler)
-	mux.HandleFunc("/api/webhooks", h.WebhookHandler)
-	mux.HandleFunc("/api/webhooks/", h.MessageHandler)
+	register := func(pattern string, next http.Handler) {
+		mux.Handle(pattern, securityHeaders(next))
+	}
+	register("/favicon.svg", h.assets)
+	register("/favicon.ico", h.assets)
+	register("/apple-touch-icon.png", h.assets)
+	register("/", http.HandlerFunc(h.HomeHandler))
+	register("/webhooks", http.HandlerFunc(h.WebhooksPageHandler))
+	register("/webhooks/", http.HandlerFunc(h.WebhookPageHandler))
+	register("/hooks/", http.HandlerFunc(h.HookHandler))
+	register("/api/webhooks", http.HandlerFunc(h.WebhookHandler))
+	register("/api/webhooks/", http.HandlerFunc(h.MessageHandler))
+}
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+		next.ServeHTTP(w, r)
+	})
 }
 
 // UnknownHandler handles requests for unknown endpoints and returns 404
@@ -229,6 +244,10 @@ func (l *ipRateLimiter) Allow(ip string) (bool, int) {
 	}
 
 	entry, ok := l.entries[ip]
+	// Do not evict active clients: that would reset their rate limits.
+	if !ok && len(l.entries) >= maxRateLimitEntries {
+		return false, 0
+	}
 	if !ok || now.Sub(entry.windowStart) >= l.window {
 		l.entries[ip] = &rateLimitEntry{
 			count:       1,

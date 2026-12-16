@@ -25,14 +25,15 @@ type WebhookInput struct {
 
 // Webhook is the validated runtime representation of a configured receiver.
 type Webhook struct {
-	Username   string `json:"username,omitempty"`
-	password   string
-	TokenName  string `json:"tokenName,omitempty"`
-	tokenValue string
-	HMACHeader string `json:"hmacHeader,omitempty"`
-	hmacSecret string
-	ID         string    `json:"id"`
-	ExpiresAt  time.Time `json:"expiresAt"`
+	Username        string `json:"username,omitempty"`
+	password        string
+	TokenName       string `json:"tokenName,omitempty"`
+	tokenValue      string
+	HMACHeader      string `json:"hmacHeader,omitempty"`
+	hmacSecret      string
+	credentialError error
+	ID              string    `json:"id"`
+	ExpiresAt       time.Time `json:"expiresAt"`
 }
 
 // NewWebhookFromInput creates Webhook instance based on input
@@ -60,11 +61,21 @@ func NewWebhook(username string, password string, tokenName string, tokenValue s
 	}
 
 	if password != "" {
-		webhook.password = hashPassword(password)
+		var err error
+		webhook.password, err = hashPassword(password)
+		if err != nil {
+			webhook.credentialError = fmt.Errorf("password: %w", err)
+			return webhook
+		}
 	}
 
 	if tokenValue != "" {
-		webhook.tokenValue = hashPassword(tokenValue)
+		var err error
+		webhook.tokenValue, err = hashPassword(tokenValue)
+		if err != nil {
+			webhook.credentialError = fmt.Errorf("token value: %w", err)
+			return webhook
+		}
 	}
 
 	if hmacSecret != "" {
@@ -90,6 +101,10 @@ func NewStoredWebhook(id string, username string, passwordHash string, tokenName
 
 // Validate validates whether token and/or username are correctly provided
 func (w *Webhook) Validate() error {
+	if w.credentialError != nil {
+		return w.credentialError
+	}
+
 	if (w.Username != "" && w.password == "") || (w.Username == "" && w.password != "") {
 		return errors.New("username and password must be both set or both empty")
 	}
@@ -165,6 +180,10 @@ func (w *Webhook) ValidateReadAuthorization(r *http.Request) bool {
 }
 
 func (w *Webhook) readAuthorizationFailure(r *http.Request) string {
+	if err := w.Validate(); err != nil {
+		return "Webhook authentication configuration is invalid"
+	}
+
 	if w.HasBasicAuth() {
 		user, password, ok := r.BasicAuth()
 		if !ok {
@@ -172,6 +191,9 @@ func (w *Webhook) readAuthorizationFailure(r *http.Request) string {
 		}
 		if w.Username != user {
 			return "Basic auth username did not match"
+		}
+		if len(password) > 72 {
+			return "Basic auth password did not match"
 		}
 		err := bcrypt.CompareHashAndPassword([]byte(w.password), []byte(password))
 		if err != nil {
@@ -183,6 +205,9 @@ func (w *Webhook) readAuthorizationFailure(r *http.Request) string {
 		tokenValue := r.Header.Get(w.TokenName)
 		if tokenValue == "" {
 			return fmt.Sprintf("Missing required header token %q", w.TokenName)
+		}
+		if len(tokenValue) > 72 {
+			return fmt.Sprintf("Header token %q did not match", w.TokenName)
 		}
 		err := bcrypt.CompareHashAndPassword([]byte(w.tokenValue), []byte(tokenValue))
 		if err != nil {
@@ -203,10 +228,10 @@ func validateHMAC(body []byte, secret string, signature string) bool {
 	return hmac.Equal([]byte(normalizedSignature), []byte(expectedSignature))
 }
 
-func hashPassword(password string) string {
+func hashPassword(password string) (string, error) {
 	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
-		return ""
+		return "", err
 	}
-	return string(hashedPassword)
+	return string(hashedPassword), nil
 }

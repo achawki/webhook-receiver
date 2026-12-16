@@ -34,6 +34,38 @@ func TestNewSQLiteStoreCreatesDatabaseAndLoadsEmptyState(t *testing.T) {
 	assert.Empty(t, webhooks)
 }
 
+func TestSQLiteStoreRestrictsDatabasePermissions(t *testing.T) {
+	for _, existing := range []bool{false, true} {
+		t.Run(fmt.Sprintf("existing=%t", existing), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "private.db")
+			if existing {
+				require.NoError(t, os.WriteFile(path, nil, 0600))
+				require.NoError(t, os.Chmod(path, 0644))
+			}
+			store, err := storage.NewSQLiteStore(path, testEncryptionKey)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, store.Close()) })
+			info, err := os.Stat(path)
+			require.NoError(t, err)
+			assert.Equal(t, os.FileMode(0600), info.Mode().Perm())
+		})
+	}
+}
+
+func TestSQLiteStoreEscapesDatabaseFilename(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "capture?#.db")
+	store, err := storage.NewSQLiteStore(path, testEncryptionKey)
+	require.NoError(t, err)
+	id, err := store.InsertWebhook(model.NewWebhook("", "", "", "", "", ""))
+	require.NoError(t, err)
+	require.NoError(t, store.Close())
+	store, err = storage.NewSQLiteStore(path, testEncryptionKey)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	_, err = store.GetWebhook(id)
+	require.NoError(t, err)
+}
+
 func TestSQLiteStorePersistsWebhooksAndMessages(t *testing.T) {
 	storePath := filepath.Join(t.TempDir(), "webhook-receiver.db")
 	store, err := storage.NewSQLiteStore(storePath, testEncryptionKey)

@@ -111,14 +111,11 @@ func (h *Handler) ingestRequest(w http.ResponseWriter, r *http.Request, webhook 
 
 func sanitizedHeaders(headers http.Header, webhook *model.Webhook) map[string][]string {
 	sanitized := headers.Clone()
-	sanitized.Del("Authorization")
-	if webhook != nil {
-		sanitized.Del(webhook.TokenName)
-		sanitized.Del(webhook.HMACHeader)
-	}
 	for name := range sanitized {
-		if shouldHideCapturedHeader(name) {
-			sanitized.Del(name)
+		configuredSecret := webhook != nil &&
+			(strings.EqualFold(name, webhook.TokenName) || strings.EqualFold(name, webhook.HMACHeader))
+		if configuredSecret || shouldHideCapturedHeader(name) {
+			delete(sanitized, name)
 		}
 	}
 
@@ -128,6 +125,8 @@ func sanitizedHeaders(headers http.Header, webhook *model.Webhook) map[string][]
 func shouldHideCapturedHeader(name string) bool {
 	canonicalName := http.CanonicalHeaderKey(strings.TrimSpace(name))
 	switch {
+	case canonicalName == "Authorization", canonicalName == "Proxy-Authorization", canonicalName == "Cookie", canonicalName == "Set-Cookie":
+		return true
 	case strings.HasPrefix(canonicalName, "Fly-"):
 		return true
 	case strings.HasPrefix(canonicalName, "X-Forwarded-"):

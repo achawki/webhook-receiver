@@ -224,6 +224,7 @@
       <article class="panel">
         <h2>Create Webhook</h2>
         <p>Incoming requests are delivered to <span class="mono">/hooks/&lt;id&gt;</span>. Every webhook expires automatically 48 hours after creation and keeps the newest 100 captured requests.</p>
+        <p>Anyone with a receiver URL can read its captured requests. Authentication settings below validate incoming deliveries only.</p>
         {{if .Error}}
         <div class="error">{{.Error}}</div>
         {{end}}

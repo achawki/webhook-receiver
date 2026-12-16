@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -89,6 +90,21 @@ func TestWebhookHandlerWithValidationFailing(t *testing.T) {
 	w := httptest.NewRecorder()
 	handler.WebhookHandler(w, request)
 	assert.Equal(t, http.StatusUnprocessableEntity, w.Result().StatusCode)
+}
+
+func TestWebhookHandlerRejectsUnhashableCredentials(t *testing.T) {
+	for _, field := range []string{"password", "tokenValue"} {
+		t.Run(field, func(t *testing.T) {
+			mockStorage := new(mocks.WebhookStorage)
+			h := handler.NewHandler(mockStorage)
+			body, err := json.Marshal(map[string]string{field: strings.Repeat("s", 73)})
+			assert.NoError(t, err)
+			w := httptest.NewRecorder()
+			h.WebhookHandler(w, httptest.NewRequest(http.MethodPost, "/api/webhooks", bytes.NewReader(body)))
+			assert.Equal(t, http.StatusUnprocessableEntity, w.Code)
+			mockStorage.AssertNotCalled(t, "InsertWebhook", mock.Anything)
+		})
+	}
 }
 
 func TestWebhookHandlerWithValidInput(t *testing.T) {

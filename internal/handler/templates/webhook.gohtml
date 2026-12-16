@@ -262,6 +262,7 @@
     <section class="panel">
       <h1>Webhook {{.Webhook.ID}}</h1>
       <p>This receiver accepts arbitrary request bodies on the public hook endpoint and will be deleted automatically at {{.Webhook.ExpiresAt}}.</p>
+      <p>Anyone with this receiver URL can read its captured requests. Share it only with people and services you trust with that data.</p>
       <div class="tag-row">
         {{range .Webhook.AuthModes}}
         <span class="tag">{{.}}</span>

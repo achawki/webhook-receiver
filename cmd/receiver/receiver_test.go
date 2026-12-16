@@ -47,6 +47,47 @@ func TestNormalizePublicBaseURL(t *testing.T) {
 	_, err = normalizePublicBaseURL("hooks.example.com/base")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), publicBaseURLEnvName)
+	for _, value := range []string{
+		"javascript://hooks.example.com", "ftp://hooks.example.com", "https://user:pass@hooks.example.com",
+		"https://hooks.example.com?key=value", "https://hooks.example.com?", "https://hooks.example.com#fragment", "https://hooks.example.com#",
+	} {
+		_, err := normalizePublicBaseURL(value)
+		assert.Error(t, err, value)
+	}
+}
+
+func TestServerClosesSlowRequestHeaders(t *testing.T) {
+	server, err := NewServer(Config{
+		StorePath: filepath.Join(t.TempDir(), "timeouts.db"), EncryptionKey: testEncryptionKey,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, server.Close()) })
+	require.Positive(t, server.httpServer.ReadHeaderTimeout)
+	require.Positive(t, server.httpServer.ReadTimeout)
+	require.Positive(t, server.httpServer.WriteTimeout)
+	require.Positive(t, server.httpServer.IdleTimeout)
+	require.Equal(t, 64<<10, server.httpServer.MaxHeaderBytes)
+	// Exercise the configured server with a short deadline to keep this test fast.
+	server.httpServer.ReadHeaderTimeout = 50 * time.Millisecond
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	done := make(chan error, 1)
+	go func() { done <- server.httpServer.Serve(listener) }()
+	t.Cleanup(func() {
+		require.NoError(t, server.httpServer.Close())
+		require.ErrorIs(t, <-done, http.ErrServerClosed)
+	})
+	conn, err := net.Dial("tcp", listener.Addr().String())
+	require.NoError(t, err)
+	defer conn.Close()
+	require.NoError(t, conn.SetDeadline(time.Now().Add(2*time.Second)))
+	_, err = conn.Write([]byte("GET / HTTP/1.1\r\nHost: localhost\r\n"))
+	require.NoError(t, err)
+	_, err = conn.Read(make([]byte, 1024))
+	require.Error(t, err)
+	if netErr, ok := err.(net.Error); ok {
+		assert.False(t, netErr.Timeout(), "server must close before the client's deadline")
+	}
 }
 
 func TestNewServerRejectsInvalidConfig(t *testing.T) {

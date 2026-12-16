@@ -9,8 +9,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,7 +78,24 @@ func NewSQLiteStore(path string, encryptionKey string) (*SQLiteStore, error) {
 		return nil, err
 	}
 
-	db, err := sql.Open("sqlite3", fmt.Sprintf("%s?_foreign_keys=on&_busy_timeout=5000", path))
+	// SQLite otherwise creates a database with permissions derived from the
+	// process umask (often 0644). Restrict it before writing captured traffic.
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	chmodErr := file.Chmod(0600)
+	if err := errors.Join(chmodErr, file.Close()); err != nil {
+		return nil, err
+	}
+
+	absolutePath, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	// Escape filenames so '?' and '#' cannot be interpreted as DSN options.
+	dsn := url.URL{Scheme: "file", Path: absolutePath, RawQuery: "_foreign_keys=on&_busy_timeout=5000"}
+	db, err := sql.Open("sqlite3", dsn.String())
 	if err != nil {
 		return nil, err
 	}

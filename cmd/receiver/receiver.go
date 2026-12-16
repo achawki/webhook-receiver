@@ -104,8 +104,13 @@ func NewServer(config Config) (*Server, error) {
 	server.handler = handler.NewHandler(persistentStore, handlerOptions...)
 	server.handler.Register(server.mux)
 	server.httpServer = &http.Server{
-		Addr:    listenAddr,
-		Handler: server.mux,
+		Addr:              listenAddr,
+		Handler:           server.mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    64 << 10,
 	}
 
 	return server, nil
@@ -251,8 +256,9 @@ func normalizePublicBaseURL(publicBaseURL string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if parsedURL.Scheme == "" || parsedURL.Host == "" {
-		return "", errors.New(publicBaseURLEnvName + " must be an absolute URL")
+	if (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") || parsedURL.Hostname() == "" ||
+		parsedURL.User != nil || parsedURL.RawQuery != "" || parsedURL.ForceQuery || parsedURL.Fragment != "" || strings.Contains(trimmedBaseURL, "#") {
+		return "", errors.New(publicBaseURLEnvName + " must be an absolute HTTP(S) URL without credentials, a query, or a fragment")
 	}
 
 	return trimmedBaseURL, nil

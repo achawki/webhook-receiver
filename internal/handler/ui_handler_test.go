@@ -85,6 +85,44 @@ func TestWebhooksPageHandlerPOSTValidationErrorRendersHome(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "username and password must be both set or both empty")
 }
 
+func TestWebhooksPageHandlerRejectsUnhashableCredentials(t *testing.T) {
+	for _, field := range []string{"password", "tokenValue"} {
+		t.Run(field, func(t *testing.T) {
+			mockStorage := new(mocks.WebhookStorage)
+			h := handler.NewHandler(mockStorage)
+			form := url.Values{field: {strings.Repeat("s", 73)}}
+			req := httptest.NewRequest(http.MethodPost, "/webhooks", strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			w := httptest.NewRecorder()
+			h.WebhooksPageHandler(w, req)
+			assert.Equal(t, http.StatusUnprocessableEntity, w.Code)
+			mockStorage.AssertNotCalled(t, "InsertWebhook", mock.Anything)
+		})
+	}
+}
+
+func TestWebhookPageEscapesCapturedContent(t *testing.T) {
+	webhook := model.NewWebhook("", "", "", "", "", "")
+	webhook.ID = "test-webhook"
+	payload := `<script>alert("captured")</script>`
+	message := model.NewMessage(http.MethodPost, "/hooks/test-webhook", payload, payload, map[string][]string{"X-Test": {payload}})
+	message.MarkRejected(http.StatusUnauthorized, payload)
+	mockStorage := new(mocks.WebhookStorage)
+	mockStorage.On("GetWebhook", webhook.ID).Return(webhook, nil)
+	mockStorage.On("GetMessagePageForWebhook", webhook.ID, 1, 25, model.MessageOutcomeAll).Return(&model.MessagePage{
+		Messages: []*model.Message{message}, Page: 1, PageSize: 25, TotalMessages: 1, TotalPages: 1,
+	}, nil)
+	mux := http.NewServeMux()
+	handler.NewHandler(mockStorage).Register(mux)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/webhooks/"+webhook.ID, nil))
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.NotContains(t, w.Body.String(), "<script>")
+	assert.Contains(t, w.Body.String(), "&lt;script&gt;")
+	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+	mockStorage.AssertExpectations(t)
+}
+
 func TestWebhooksPageHandlerRejectsOversizedForms(t *testing.T) {
 	h := handler.NewHandler(nil)
 	oversizedValue := strings.Repeat("a", 2<<20)

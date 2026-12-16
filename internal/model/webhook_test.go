@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/achawki/webhook-receiver/internal/model"
@@ -38,6 +39,20 @@ func TestValidateWithEmptyWebhook(t *testing.T) {
 	err := webhook.Validate()
 
 	assert.Nil(t, err)
+}
+
+func TestNewWebhookRejectsOversizedCredentials(t *testing.T) {
+	for _, input := range []model.WebhookInput{
+		{Password: strings.Repeat("p", 73)},
+		{Username: "alice", Password: strings.Repeat("p", 73)},
+		{TokenValue: strings.Repeat("t", 73)},
+		{TokenName: "X-Token", TokenValue: strings.Repeat("t", 73)},
+		{Password: strings.Repeat("é", 37)},
+	} {
+		webhook := model.NewWebhookFromInput(&input)
+		assert.Error(t, webhook.Validate(), "invalid credentials must not become an open receiver")
+		assert.False(t, webhook.ValidateAuthorization(&http.Request{}, nil))
+	}
 }
 
 func TestValidateWithMissingPassword(t *testing.T) {
