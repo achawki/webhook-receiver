@@ -1,4 +1,4 @@
-FROM golang:1.25-alpine AS build
+FROM golang:1.26.12-alpine3.24 AS build
 RUN apk --no-cache add build-base
 WORKDIR /go/webhook_receiver
 COPY go.mod .
@@ -7,7 +7,7 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=1 GOOS=linux go build -o webhook-receiver .
 
-FROM alpine:3.22
+FROM alpine:3.24
 RUN apk --no-cache add ca-certificates libgcc \
   && addgroup -S webhook \
   && adduser -S -G webhook webhook \
