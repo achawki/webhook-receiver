@@ -7,7 +7,7 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=1 GOOS=linux go build -o webhook-receiver .
 
-FROM alpine:3.24
+FROM alpine:3.25
 RUN apk --no-cache add ca-certificates libgcc \
   && addgroup -S webhook \
   && adduser -S -G webhook webhook \
